@@ -6,20 +6,30 @@
 import { supabase } from './supabase'
 import { VersionConflictError, errorMessage } from './errors'
 import type {
+  AppNotification,
   Invitation,
   InvitationInfo,
-  Notification,
   Profile,
   Project,
+  ProjectMember,
   Task,
   TaskActivity,
+  TaskAssignee,
   TaskAttachment,
   TaskComment,
   TaskPriority,
   TaskStatus,
+  UpdateTaskInput,
   Workspace,
   WorkspaceRole,
 } from './types'
+
+async function currentUserId(): Promise<string> {
+  const { data, error } = await supabase.auth.getUser()
+  if (error) throw error
+  if (!data.user) throw new Error('You must be signed in')
+  return data.user.id
+}
 
 interface PostgrestResult<T> {
   data: T | null
@@ -133,18 +143,19 @@ export async function rpcAcceptInvitation(token: string): Promise<string> {
 // ---------------------------------------------------------------------------
 export interface ProjectInput {
   name: string
-  description?: string
+  description?: string | null
   color?: string
   status?: 'active' | 'archived'
   start_date?: string | null
   due_date?: string | null
 }
 
-export async function createProject(workspaceId: string, userId: string, input: ProjectInput): Promise<Project> {
+export async function createProject(input: ProjectInput & { workspace_id: string }): Promise<Project> {
+  const userId = await currentUserId()
   const res = await supabase
     .from('projects')
     .insert({
-      workspace_id: workspaceId,
+      workspace_id: input.workspace_id,
       name: input.name.trim(),
       description: input.description?.trim() ?? '',
       color: input.color ?? '#6366f1',
@@ -159,7 +170,9 @@ export async function createProject(workspaceId: string, userId: string, input: 
 }
 
 export async function updateProject(id: string, patch: Partial<ProjectInput>): Promise<Project> {
-  const res = await supabase.from('projects').update(patch).eq('id', id).select('*').single()
+  const clean: Partial<ProjectInput> = { ...patch }
+  if (typeof clean.description === 'string') clean.description = clean.description.trim()
+  const res = await supabase.from('projects').update(clean).eq('id', id).select('*').single()
   return unwrap<Project>(res)
 }
 
@@ -169,19 +182,22 @@ export async function deleteProject(id: string): Promise<void> {
 }
 
 export async function addProjectMembers(
-  projectId: string,
   workspaceId: string,
+  projectId: string,
   userIds: string[],
-  addedBy: string,
-): Promise<void> {
-  if (userIds.length === 0) return
-  const res = await supabase
-    .from('project_members')
-    .upsert(
-      userIds.map((user_id) => ({ project_id: projectId, workspace_id: workspaceId, user_id, added_by: addedBy })),
-      { onConflict: 'project_id,user_id', ignoreDuplicates: true },
-    )
-  unwrapVoid(res)
+): Promise<ProjectMember[]> {
+  if (userIds.length === 0) return []
+  const userId = await currentUserId()
+  const existingRes = await supabase.from('project_members').select('user_id').eq('project_id', projectId)
+  if (existingRes.error) throw existingRes.error
+  const existing = new Set((existingRes.data ?? []).map((r) => (r as { user_id: string }).user_id))
+  const toAdd = userIds.filter((u) => !existing.has(u))
+  if (toAdd.length === 0) return []
+  const rows = toAdd.map((user_id) => ({ project_id: projectId, workspace_id: workspaceId, user_id, added_by: userId }))
+  const res = await supabase.from('project_members').upsert(rows, { onConflict: 'project_id,user_id', ignoreDuplicates: true }).select('*')
+  if (res.error) throw res.error
+  const saved = ((res.data as Omit<ProjectMember, 'id'>[] | null) ?? [])
+  return saved.map((m) => ({ ...m, id: `${m.project_id}:${m.user_id}` }))
 }
 
 export async function removeProjectMember(projectId: string, userId: string): Promise<void> {
@@ -203,13 +219,21 @@ export interface TaskInput {
   progress?: number
 }
 
-export async function rpcCreateTask(
-  workspaceId: string,
-  input: TaskInput,
-  assigneeIds: string[],
-): Promise<Task> {
+export interface CreateTaskArgs {
+  workspace_id: string
+  title: string
+  description?: string
+  project_id?: string | null
+  priority?: TaskPriority
+  start_date?: string | null
+  due_date?: string | null
+  labels?: string[]
+  assignee_ids?: string[]
+}
+
+export async function rpcCreateTask(input: CreateTaskArgs): Promise<Task> {
   return rpc<Task>('create_task', {
-    p_workspace_id: workspaceId,
+    p_workspace_id: input.workspace_id,
     p_title: input.title,
     p_description: input.description ?? '',
     p_project_id: input.project_id || null,
@@ -217,23 +241,42 @@ export async function rpcCreateTask(
     p_start_date: input.start_date || null,
     p_due_date: input.due_date || null,
     p_labels: input.labels ?? [],
-    p_assignee_ids: assigneeIds,
+    p_assignee_ids: input.assignee_ids ?? [],
   })
 }
 
-export async function rpcUpdateTaskFields(taskId: string, expectedVersion: number, input: TaskInput): Promise<Task> {
+export async function fetchTask(taskId: string): Promise<Task | null> {
+  const res = await supabase.from('tasks').select('*').eq('id', taskId).maybeSingle()
+  if (res.error) throw res.error
+  return (res.data as Task | null) ?? null
+}
+
+export async function fetchTaskAssignees(taskId: string): Promise<TaskAssignee[]> {
+  const res = await supabase.from('task_assignees').select('*').eq('task_id', taskId)
+  const rows = (unwrap<Omit<TaskAssignee, 'id'>[]>(res) ?? [])
+  return rows.map((a) => ({ ...a, id: `${a.task_id}:${a.user_id}` }))
+}
+
+export async function deleteTask(taskId: string): Promise<void> {
+  const res = await supabase.from('tasks').delete().eq('id', taskId)
+  unwrapVoid(res)
+}
+
+export async function rpcUpdateTaskFields(taskId: string, expectedVersion: number, input: UpdateTaskInput): Promise<Task> {
+  const current = await fetchTask(taskId)
+  if (!current) throw new Error('Task not found')
   try {
     return await rpc<Task>('update_task_fields', {
       p_task_id: taskId,
       p_expected_version: expectedVersion,
-      p_title: input.title,
-      p_description: input.description ?? '',
-      p_project_id: input.project_id || null,
-      p_priority: input.priority ?? 'medium',
-      p_start_date: input.start_date || null,
-      p_due_date: input.due_date || null,
-      p_labels: input.labels ?? [],
-      p_progress: typeof input.progress === 'number' ? input.progress : null,
+      p_title: input.title ?? current.title,
+      p_description: input.description ?? current.description,
+      p_project_id: input.project_id !== undefined ? input.project_id : current.project_id,
+      p_priority: input.priority ?? current.priority,
+      p_start_date: input.start_date !== undefined ? input.start_date : current.start_date,
+      p_due_date: input.due_date !== undefined ? input.due_date : current.due_date,
+      p_labels: input.labels ?? current.labels,
+      p_progress: typeof input.progress === 'number' ? input.progress : current.progress,
     })
   } catch (err) {
     if (isConflict(err)) throw new VersionConflictError(errorMessage(err))
@@ -278,13 +321,27 @@ export async function rpcNotifyUpcomingDeadlines(): Promise<number> {
 // ---------------------------------------------------------------------------
 // Comments
 // ---------------------------------------------------------------------------
-export async function addComment(taskId: string, workspaceId: string, authorId: string, body: string): Promise<TaskComment> {
+export async function addComment(taskId: string, body: string, clientId?: string): Promise<TaskComment> {
+  const userId = await currentUserId()
+  const taskRes = await supabase.from('tasks').select('workspace_id').eq('id', taskId).single()
+  const task = unwrap<{ workspace_id: string }>(taskRes)
   const res = await supabase
     .from('task_comments')
-    .insert({ task_id: taskId, workspace_id: workspaceId, author_id: authorId, body: body.trim() })
+    .insert({ task_id: taskId, workspace_id: task.workspace_id, author_id: userId, body: body.trim(), client_id: clientId ?? null })
     .select('*')
     .single()
   return unwrap<TaskComment>(res)
+}
+
+export async function fetchComments(taskId: string): Promise<TaskComment[]> {
+  const res = await supabase.from('task_comments').select('*').eq('task_id', taskId).order('created_at', { ascending: true })
+  return unwrap<TaskComment[]>(res) ?? []
+}
+
+export async function fetchCommentById(clientId: string): Promise<TaskComment | null> {
+  const res = await supabase.from('task_comments').select('*').eq('client_id', clientId).maybeSingle()
+  if (res.error) throw res.error
+  return (res.data as TaskComment | null) ?? null
 }
 
 export async function updateComment(id: string, body: string): Promise<TaskComment> {
@@ -305,11 +362,12 @@ function sanitizeFileName(name: string): string {
 }
 
 export async function uploadAttachment(
-  task: Pick<Task, 'id' | 'workspace_id'>,
+  workspaceId: string,
+  taskId: string,
   file: File,
   uploaderId: string,
 ): Promise<TaskAttachment> {
-  const path = `${task.workspace_id}/${task.id}/${crypto.randomUUID()}-${sanitizeFileName(file.name)}`
+  const path = `${workspaceId}/${taskId}/${crypto.randomUUID()}-${sanitizeFileName(file.name)}`
   const mime = file.type || 'application/octet-stream'
   const up = await supabase.storage.from('task-attachments').upload(path, file, {
     cacheControl: '3600',
@@ -321,8 +379,8 @@ export async function uploadAttachment(
   const res = await supabase
     .from('task_attachments')
     .insert({
-      task_id: task.id,
-      workspace_id: task.workspace_id,
+      task_id: taskId,
+      workspace_id: workspaceId,
       storage_path: path,
       file_name: file.name.slice(0, 200),
       file_size: file.size,
@@ -366,9 +424,9 @@ export async function fetchTaskActivity(taskId: string): Promise<TaskActivity[]>
 // ---------------------------------------------------------------------------
 // Notifications
 // ---------------------------------------------------------------------------
-export async function fetchNotifications(userId: string): Promise<Notification[]> {
+export async function fetchNotifications(userId: string): Promise<AppNotification[]> {
   const res = await supabase.from('notifications').select('*').eq('user_id', userId).order('created_at', { ascending: false }).limit(100)
-  return unwrap<Notification[]>(res) ?? []
+  return unwrap<AppNotification[]>(res) ?? []
 }
 
 export async function markNotificationRead(id: string): Promise<void> {

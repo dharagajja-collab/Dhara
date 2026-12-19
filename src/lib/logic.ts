@@ -9,6 +9,7 @@ import {
   TASK_STATUSES,
   type Project,
   type Task,
+  type NewTaskInput,
   type TaskActivity,
   type TaskAssignee,
   type TaskPriority,
@@ -84,7 +85,7 @@ export function monthTitle(year: number, month: number): string {
 
 export function weekdayLabels(): string[] {
   const base = new Date(2024, 0, 7) // a Sunday
-  return Array.from({ length: 7 }, (_, i) => base.toLocaleDateString(undefined, { weekday: 'short' }))
+  return Array.from({ length: 7 }, (_, _i) => base.toLocaleDateString(undefined, { weekday: 'short' }))
 }
 
 export function isOverdue(task: Pick<Task, 'status' | 'due_date'>, today: string = todayISO()): boolean {
@@ -551,26 +552,33 @@ export function describeActivity(a: TaskActivity, names: Record<string, string>)
 // ---------------------------------------------------------------------------
 export interface QueuedStatusOp {
   id: string
-  type: 'status'
+  kind: 'status'
   taskId: string
-  taskTitle: string
   status: TaskStatus
   baseVersion: number
-  queuedAt: number
+  title?: string
+  createdAt?: string
 }
 
 export interface QueuedCommentOp {
   id: string
-  type: 'comment'
+  kind: 'comment'
   taskId: string
-  taskTitle: string
   body: string
-  authorId: string
-  authorName: string
-  queuedAt: number
+  clientId: string
+  createdAt?: string
 }
 
-export type QueuedOp = QueuedStatusOp | QueuedCommentOp
+export interface QueuedCreateTaskOp {
+  id: string
+  kind: 'create_task'
+  taskId: string
+  input: NewTaskInput
+  assigneeIds: string[]
+  createdAt?: string
+}
+
+export type QueuedOp = QueuedStatusOp | QueuedCommentOp | QueuedCreateTaskOp
 
 export type QueueResolution =
   | { action: 'apply' }
@@ -583,18 +591,20 @@ export type QueueResolution =
  * change was made against; skip if already applied; otherwise report conflict.
  */
 export function resolveQueuedStatus(
-  op: Pick<QueuedStatusOp, 'status' | 'baseVersion'>,
   server: Pick<Task, 'version' | 'status'> | null | undefined,
+  status: TaskStatus,
+  baseVersion: number,
 ): QueueResolution {
   if (!server) return { action: 'skip', reason: 'task_missing' }
-  if (server.status === op.status) return { action: 'skip', reason: 'already_applied' }
-  if (server.version === op.baseVersion) return { action: 'apply' }
+  if (server.status === status) return { action: 'skip', reason: 'already_applied' }
+  if (server.version === baseVersion) return { action: 'apply' }
   return { action: 'conflict', serverStatus: server.status, serverVersion: server.version }
 }
 
-export function queuedOpLabel(op: QueuedOp, names: Record<string, string> = {}): string {
-  if (op.type === 'status') return `Move “${op.taskTitle}” to ${STATUS_META[op.status]?.label ?? op.status}`
-  return `Comment on “${op.taskTitle}”${op.authorName || names[op.authorId] ? ` by ${names[op.authorId] || op.authorName}` : ''}`
+export function queuedOpLabel(op: QueuedOp, _names: Record<string, string> = {}): string {
+  if (op.kind === 'status') return `Move “${op.title ?? 'Task'}” to ${STATUS_META[op.status]?.label ?? op.status}`
+  if (op.kind === 'comment') return 'Post a queued comment'
+  return `Create task “${op.input.title}”`
 }
 
 export function priorityOrder(): TaskPriority[] {

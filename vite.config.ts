@@ -2,6 +2,8 @@ import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 
+declare const process: { env: Record<string, string | undefined> }
+
 /**
  * Serves `/config.js` in dev the same way `server.mjs` does in production, so
  * Supabase credentials are injected at runtime instead of baked into the bundle.
