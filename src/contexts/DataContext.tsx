@@ -10,7 +10,6 @@ import {
 } from 'react'
 import type { RealtimePostgresChangesPayload } from '@supabase/supabase-js'
 import { supabase } from '../lib/supabase'
-import { isSupabaseConfigured } from '../lib/supabase'
 import { useAuth } from './AuthContext'
 import { useWorkspace } from './WorkspaceContext'
 import { useToast } from './ToastContext'
@@ -175,7 +174,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       if (firstErr) throw firstErr
       if (wsRef.current !== wsId) return
       setProjects((projRes.data as Project[]) ?? [])
-      setProjectMembers((pmRes.data as ProjectMember[]) ?? [])
+      setProjectMembers(((pmRes.data as Omit<ProjectMember, 'id'>[]) ?? []).map((m) => ({ ...m, id: `${m.project_id}:${m.user_id}` })))
       const loadedTasks = (taskRes.data as Task[]) ?? []
       // Keep optimistic local status overrides for queued moves.
       setTasks((prev) => {
@@ -192,7 +191,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
           return { ...t, status: override, updated_at: before?.updated_at ?? t.updated_at }
         })
       })
-      setAssignees((asgRes.data as TaskAssignee[]) ?? [])
+      setAssignees(((asgRes.data as Omit<TaskAssignee, 'id'>[]) ?? []).map((a) => ({ ...a, id: `${a.task_id}:${a.user_id}` })))
       setAttachments((attRes.data as TaskAttachment[]) ?? [])
       const act = (actRes.data as TaskActivity[]) ?? []
       setActivity((prev) => {
@@ -268,6 +267,39 @@ export function DataProvider({ children }: { children: ReactNode }) {
       for (let i = 0; i < pending.length; i++) {
         const op = pending[i]
         try {
+          if (op.kind === 'create_task') {
+            let created = await api.fetchTask(op.taskId)
+            if (!created) {
+              created = await api.rpcCreateTask({
+                workspace_id: op.workspaceId,
+                title: op.input.title,
+                description: op.input.description ?? '',
+                project_id: op.input.project_id ?? null,
+                priority: op.input.priority ?? 'medium',
+                start_date: op.input.start_date || null,
+                due_date: op.input.due_date || null,
+                labels: op.input.labels ?? [],
+                assignee_ids: op.assigneeIds,
+              })
+            }
+            const real = created
+            setTempTasks((prev) => prev.filter((t) => t.id !== op.taskId))
+            if (wsRef.current === real.workspace_id) {
+              setTasks((prev) => (prev.some((t) => t.id === real.id) ? upsertById(prev, real) : [real, ...prev]))
+            }
+            // Re-point queued follow-ups (comments / status moves) at the real task id.
+            for (let j = i + 1; j < pending.length; j++) {
+              const later = pending[j]
+              if (later.kind !== 'create_task' && later.taskId === op.taskId) {
+                pending[j] = { ...later, taskId: real.id } as QueuedOp
+                const idx = remaining.findIndex((x) => x.id === later.id)
+                if (idx >= 0) remaining[idx] = pending[j]
+              }
+            }
+            remaining = remaining.filter((x) => x.id !== op.id)
+            changed = true
+            continue
+          }
           if (op.kind === 'status') {
             const server = await api.fetchTask(op.taskId)
             if (!server) {
@@ -403,8 +435,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
           setAssignees((prev) => prev.filter((a) => a.id !== old.id))
           return
         }
-        const row = payload.new as TaskAssignee
-        setAssignees((prev) => (prev.some((a) => a.id === row.id) ? prev.map((a) => (a.id === row.id ? row : a)) : [...prev, row]))
+        const row = payload.new as Omit<TaskAssignee, 'id'>
+        const withId = { ...row, id: `${row.task_id}:${row.user_id}` }
+        setAssignees((prev) => (prev.some((a) => a.id === withId.id) ? prev.map((a) => (a.id === withId.id ? withId : a)) : [...prev, withId]))
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'task_comments', filter: `workspace_id=eq.${wsId}` }, (payload: RealtimePostgresChangesPayload<TaskComment>) => {
         if (payload.eventType === 'DELETE') {
@@ -453,8 +486,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
           setProjectMembers((prev) => prev.filter((m) => m.id !== old.id))
           return
         }
-        const row = payload.new as ProjectMember
-        setProjectMembers((prev) => (prev.some((m) => m.id === row.id) ? prev.map((m) => (m.id === row.id ? row : m)) : [...prev, row]))
+        const row = payload.new as Omit<ProjectMember, 'id'>
+        const withId = { ...row, id: `${row.project_id}:${row.user_id}` }
+        setProjectMembers((prev) => (prev.some((m) => m.id === withId.id) ? prev.map((m) => (m.id === withId.id ? withId : m)) : [...prev, withId]))
       })
       .subscribe((status) => {
         if (status === 'SUBSCRIBED') {
@@ -537,6 +571,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
           created_by: user!.id,
           completed_at: null,
           completed_by: null,
+          updated_by: null,
           version: 0,
           created_at: now,
           updated_at: now,
@@ -544,7 +579,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
         setTempTasks((prev) => [...prev, { id, input, assigneeIds: assigneeIds.filter((x) => x !== '__temp__'), created_at: now, clientId }])
         persistQueue([
           ...queueRef.current,
-          { id: clientId, kind: 'create_task', taskId: id, input, assigneeIds: assigneeIds.filter((x) => x !== '__temp__'), createdAt: now },
+          { id: clientId, kind: 'create_task', taskId: id, workspaceId: wsId, input, assigneeIds: assigneeIds.filter((x) => x !== '__temp__'), createdAt: now },
         ])
         toast.info('You are offline — the task is saved as a draft and will be created when you reconnect.')
         return temp
@@ -687,7 +722,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       if (!onlineRef.current) {
         const clientId = newId()
         const now = new Date().toISOString()
-        persistQueue([...queueRef.current, { id: clientId, kind: 'comment', taskId, body: trimmed, createdAt: now }])
+        persistQueue([...queueRef.current, { id: clientId, kind: 'comment', taskId, body: trimmed, clientId, createdAt: now }])
         toast.info('You are offline — your comment is queued and will be posted when you reconnect.')
         return null
       }
@@ -823,6 +858,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
         created_by: user?.id ?? '',
         completed_at: null,
         completed_by: null,
+        updated_by: null,
         version: 0,
         created_at: now,
         updated_at: now,

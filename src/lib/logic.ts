@@ -573,6 +573,7 @@ export interface QueuedCreateTaskOp {
   id: string
   kind: 'create_task'
   taskId: string
+  workspaceId: string
   input: NewTaskInput
   assigneeIds: string[]
   createdAt?: string
