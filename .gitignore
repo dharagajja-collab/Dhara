@@ -1,8 +1,7 @@
 node_modules
 dist
-lib
 .env
-functions/.env*
-!functions/.env.example
-.firebase
+.env.local
 *.log
+.DS_Store
+.vite
