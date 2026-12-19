@@ -1,0 +1,180 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --color-brand-50: #eef2ff;
+  --color-brand-100: #e0e7ff;
+  --color-brand-200: #c7d2fe;
+  --color-brand-300: #a5b4fc;
+  --color-brand-400: #818cf8;
+  --color-brand-500: #6366f1;
+  --color-brand-600: #4f46e5;
+  --color-brand-700: #4338ca;
+  --color-brand-800: #3730a3;
+  --color-brand-900: #312e81;
+  --color-brand-950: #1e1b4b;
+
+  --animate-fade-in: fade-in 0.18s ease-out both;
+  --animate-pop-in: pop-in 0.16s ease-out both;
+  --animate-slide-up: slide-up 0.26s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  --animate-pulse-soft: pulse-soft 2s ease-in-out infinite;
+
+  @keyframes fade-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @keyframes pop-in {
+    from { opacity: 0; transform: scale(0.96) translateY(4px); }
+    to { opacity: 1; transform: scale(1) translateY(0); }
+  }
+  @keyframes slide-up {
+    from { opacity: 0; transform: translateY(10px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes pulse-soft {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.55; }
+  }
+}
+
+@theme inline {
+  --color-canvas: var(--fx-bg);
+  --color-surface: var(--fx-surface);
+  --color-surface2: var(--fx-surface-2);
+  --color-surface3: var(--fx-surface-3);
+  --color-line: var(--fx-border);
+  --color-ink: var(--fx-text);
+  --color-muted: var(--fx-muted);
+  --color-accent: var(--fx-accent);
+}
+
+:root {
+  --fx-bg: #f4f6fb;
+  --fx-surface: #ffffff;
+  --fx-surface-2: #f1f4fa;
+  --fx-surface-3: #e7ebf5;
+  --fx-border: #e2e8f0;
+  --fx-text: #0f172a;
+  --fx-muted: #64748b;
+  --fx-accent: #4f46e5;
+  color-scheme: light;
+}
+
+.dark {
+  --fx-bg: #070b16;
+  --fx-surface: #0e1526;
+  --fx-surface-2: #141d33;
+  --fx-surface-3: #1d2846;
+  --fx-border: #233050;
+  --fx-text: #e8eefc;
+  --fx-muted: #93a1bb;
+  --fx-accent: #818cf8;
+  color-scheme: dark;
+}
+
+@layer base {
+  html {
+    -webkit-tap-highlight-color: transparent;
+    scroll-behavior: smooth;
+  }
+  body {
+    background-color: var(--fx-bg);
+    color: var(--fx-text);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    overscroll-behavior-y: none;
+  }
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--fx-border) transparent;
+  }
+  ::selection {
+    background-color: color-mix(in srgb, var(--fx-accent) 30%, transparent);
+  }
+  :focus-visible {
+    outline: 2px solid var(--fx-accent);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  .fx-card {
+    border-radius: 1rem;
+    border: 1px solid var(--fx-border);
+    background-color: var(--fx-surface);
+    box-shadow: 0 1px 2px rgb(15 23 42 / 0.04), 0 8px 24px -18px rgb(15 23 42 / 0.18);
+  }
+  .fx-input {
+    width: 100%;
+    border-radius: 0.75rem;
+    border: 1px solid var(--fx-border);
+    background-color: var(--fx-surface);
+    padding: 0.6rem 0.85rem;
+    font-size: 0.875rem;
+    line-height: 1.4;
+    color: var(--fx-text);
+    outline: none;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  }
+  .fx-input::placeholder {
+    color: color-mix(in srgb, var(--fx-muted) 75%, transparent);
+  }
+  .fx-input:focus {
+    border-color: var(--color-brand-500);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-brand-500) 22%, transparent);
+  }
+  .fx-input:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+  .fx-label {
+    display: block;
+    margin-bottom: 0.35rem;
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--fx-muted);
+  }
+}
+
+/* Custom checkbox look */
+input[type="checkbox"].fx-check {
+  appearance: none;
+  width: 1rem;
+  height: 1rem;
+  border-radius: 0.3rem;
+  border: 1.5px solid var(--fx-border);
+  background: var(--fx-surface);
+  display: inline-grid;
+  place-content: center;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+input[type="checkbox"].fx-check::before {
+  content: "";
+  width: 0.5rem;
+  height: 0.5rem;
+  transform: scale(0);
+  transition: transform 0.12s ease-in-out;
+  clip-path: polygon(14% 44%, 0% 65%, 50% 100%, 100% 16%, 80% 0%, 43% 62%);
+  background: white;
+}
+input[type="checkbox"].fx-check:checked {
+  background: var(--color-brand-600);
+  border-color: var(--color-brand-600);
+}
+input[type="checkbox"].fx-check:checked::before {
+  transform: scale(1);
+}
+input[type="date"].fx-input::-webkit-calendar-picker-indicator {
+  opacity: 0.65;
+  cursor: pointer;
+}
+.dark input[type="date"].fx-input::-webkit-calendar-picker-indicator {
+  filter: invert(0.85);
+}
