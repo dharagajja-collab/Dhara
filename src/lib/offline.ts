@@ -29,8 +29,8 @@ export function newOpId(): string {
   return `op-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
 }
 
-export function loadQueue(scope: string): QueuedOp[] {
-  const raw = safeGet(QUEUE_PREFIX + scope)
+export function loadQueue(userId: string): QueuedOp[] {
+  const raw = safeGet(QUEUE_PREFIX + userId)
   if (!raw) return []
   try {
     const parsed = JSON.parse(raw) as QueuedOp[]
@@ -40,25 +40,19 @@ export function loadQueue(scope: string): QueuedOp[] {
   }
 }
 
-export function saveQueue(scope: string, ops: QueuedOp[]): void {
-  safeSet(QUEUE_PREFIX + scope, ops.length ? JSON.stringify(ops) : null)
+export function saveQueue(userId: string, ops: QueuedOp[]): void {
+  safeSet(QUEUE_PREFIX + userId, ops.length ? JSON.stringify(ops) : null)
 }
 
 // --- Drafts (preserve safe local edits) -------------------------------------
-export function loadDraft<T>(kind: 'task' | 'comment' | 'project', id: string): T | null {
-  const raw = safeGet(`${DRAFT_PREFIX}${kind}:${id}`)
-  if (!raw) return null
-  try {
-    return JSON.parse(raw) as T
-  } catch {
-    return null
-  }
+export function loadDraft(userId: string, key: string): string | null {
+  return safeGet(`${DRAFT_PREFIX}${userId}:${key}`)
 }
 
-export function saveDraft(kind: 'task' | 'comment' | 'project', id: string, value: unknown): void {
-  safeSet(`${DRAFT_PREFIX}${kind}:${id}`, value == null ? null : JSON.stringify(value))
+export function saveDraft(userId: string, key: string, value: string): void {
+  safeSet(`${DRAFT_PREFIX}${userId}:${key}`, value)
 }
 
-export function clearDraft(kind: 'task' | 'comment' | 'project', id: string): void {
-  safeSet(`${DRAFT_PREFIX}${kind}:${id}`, null)
+export function clearDraft(userId: string, key: string): void {
+  safeSet(`${DRAFT_PREFIX}${userId}:${key}`, null)
 }

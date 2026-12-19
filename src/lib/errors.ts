@@ -38,6 +38,8 @@ export function isNetworkError(err: unknown): boolean {
   return false
 }
 
+export const isOnlineError = isNetworkError
+
 export class VersionConflictError extends Error {
   code = '40001'
   constructor(message = 'This task was changed by someone else while you were editing.') {

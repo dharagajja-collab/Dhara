@@ -105,6 +105,7 @@ export interface Project {
 }
 
 export interface ProjectMember {
+  id: string
   project_id: string
   workspace_id: string
   user_id: string
@@ -124,6 +125,7 @@ export interface Task {
   start_date: string | null
   due_date: string | null
   completed_at: string | null
+  completed_by?: string | null
   labels: string[]
   created_by: string
   updated_by: string | null
@@ -133,6 +135,7 @@ export interface Task {
 }
 
 export interface TaskAssignee {
+  id: string
   task_id: string
   workspace_id: string
   user_id: string
@@ -146,9 +149,32 @@ export interface TaskComment {
   workspace_id: string
   author_id: string
   body: string
+  client_id?: string | null
   edited: boolean
   created_at: string
   updated_at: string
+}
+
+export interface NewTaskInput {
+  title: string
+  description?: string
+  project_id?: string | null
+  priority?: TaskPriority
+  start_date?: string | null
+  due_date?: string | null
+  labels?: string[]
+  progress?: number
+}
+
+export interface UpdateTaskInput {
+  title?: string
+  description?: string
+  project_id?: string | null
+  priority?: TaskPriority
+  start_date?: string | null
+  due_date?: string | null
+  labels?: string[]
+  progress?: number
 }
 
 export interface TaskAttachment {
@@ -173,7 +199,7 @@ export interface TaskActivity {
   created_at: string
 }
 
-export interface Notification {
+export interface AppNotification {
   id: string
   user_id: string
   workspace_id: string | null
@@ -185,6 +211,8 @@ export interface Notification {
   read_at: string | null
   created_at: string
 }
+
+export type Notification = AppNotification
 
 export interface StatusMeta {
   label: string
