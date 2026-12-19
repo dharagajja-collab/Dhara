@@ -119,6 +119,7 @@ create table if not exists public.task_comments (
   workspace_id uuid not null references public.workspaces(id) on delete cascade,
   author_id uuid not null references public.profiles(id) on delete cascade,
   body text not null check (char_length(body) between 1 and 5000),
+  client_id uuid,
   edited boolean not null default false,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
@@ -187,6 +188,7 @@ create index if not exists idx_task_assignees_user on public.task_assignees (use
 create index if not exists idx_task_assignees_task on public.task_assignees (task_id);
 create index if not exists idx_task_comments_task on public.task_comments (task_id, created_at);
 create index if not exists idx_task_comments_ws on public.task_comments (workspace_id);
+create unique index if not exists idx_task_comments_client on public.task_comments (client_id) where client_id is not null;
 create index if not exists idx_task_attachments_task on public.task_attachments (task_id, created_at);
 create index if not exists idx_task_activity_task on public.task_activity (task_id, created_at desc);
 create index if not exists idx_task_activity_ws on public.task_activity (workspace_id, created_at desc);
