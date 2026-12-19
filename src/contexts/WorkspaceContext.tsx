@@ -141,7 +141,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     ;(async () => {
       try {
         const access = memberships.find((m) => m.workspace_id === wsId)
-        if (!access) return
+        if (!access) {
+          // Access was just revoked or the workspace changed: clear stale details.
+          setMembers([])
+          setInvitations([])
+          return
+        }
         const [memRes, invRes, profRes] = await Promise.all([
           supabase.from('workspace_members').select('*').eq('workspace_id', wsId).eq('status', 'active'),
           canManageMembers(access.role)
@@ -157,6 +162,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         setInvitations((invRes.data as Invitation[]) ?? [])
         const map: Record<string, Profile> = {}
         for (const p of (profRes.data as Profile[]) ?? []) map[p.id] = p
+        profilesRef.current = map
         if (!cancelled) setProfiles(map)
         const missing = memData.map((m) => m.user_id).filter((id) => !map[id])
         for (const id of missing) void hydrateProfile(id)
