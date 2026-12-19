@@ -88,7 +88,7 @@ export function TaskDrawerHost() {
 
 function TaskDrawer({ task, onClose }: { task: Task; onClose: () => void }) {
   const data = useData()
-  const { members, profiles, workspace } = useWorkspace()
+  const { profiles, workspace } = useWorkspace()
   const toast = useToast()
   const [editing, setEditing] = useState(false)
   const [error, setError] = useState<string | null>(null)
