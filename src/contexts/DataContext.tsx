@@ -620,7 +620,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
         if (isVersionConflict(err)) {
           const latest = await api.fetchTask(taskId).catch(() => null)
           if (latest) mergeTaskRow(latest)
-          throw new VersionConflictError(latest)
+          throw new VersionConflictError(latest ? `“${latest.title}” was updated by someone else. Loaded the latest version.` : undefined)
         }
         throw err
       }
@@ -642,7 +642,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
         if (isVersionConflict(err)) {
           const latest = await api.fetchTask(taskId).catch(() => null)
           if (latest) mergeTaskRow(latest)
-          throw new VersionConflictError(latest)
+          throw new VersionConflictError(latest ? `“${latest.title}” was updated by someone else. Loaded the latest version.` : undefined)
         }
         throw err
       }
@@ -686,7 +686,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
           const latest = await api.fetchTask(taskId).catch(() => null)
           if (latest) mergeTaskRow(latest)
           else setTasks((prev) => prev.map((t) => (t.id === taskId ? prevTask : t)))
-          throw new VersionConflictError(latest)
+          throw new VersionConflictError(latest ? `“${latest.title}” was updated by someone else. Loaded the latest version.` : undefined)
         }
         // Restore on other errors
         setTasks((prev) => prev.map((t) => (t.id === taskId ? prevTask : t)))
